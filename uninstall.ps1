@@ -18,7 +18,25 @@ if (Test-Path $configPath) {
     $bin = (Get-Content $configPath -Raw | ConvertFrom-Json).kicad_bin
     if ($bin) { $python = Join-Path $bin "python.exe" }
 }
-$userSite = (& $python -c "import site; print(site.USER_SITE)").Trim()
+# Read one line printed by Python as UTF-8. Windows PowerShell 5.1 decodes a native
+# command's output with the console's OEM code page, so a non-ASCII Documents folder
+# (e.g. OneDrive\<Hebrew "Documents">) came back garbled, and the plugin folders were
+# looked for under that garbled name.
+function Get-PythonLine($py, $code) {
+    $oldEncoding = $null
+    try { $oldEncoding = [Console]::OutputEncoding } catch { }
+    $oldIo = $env:PYTHONIOENCODING
+    try {
+        try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
+        $env:PYTHONIOENCODING = "utf-8"
+        return ((& $py -c $code) | Out-String).Trim()
+    } finally {
+        if ($oldEncoding) { try { [Console]::OutputEncoding = $oldEncoding } catch { } }
+        $env:PYTHONIOENCODING = $oldIo
+    }
+}
+# KiCad's documents folder for 10.0 = three levels above its Python user site.
+$userSite = Get-PythonLine $python "import site; print(site.USER_SITE)"
 $KiCadDocs = Split-Path (Split-Path (Split-Path $userSite -Parent) -Parent) -Parent
 
 foreach ($dir in @((Join-Path $KiCadDocs "scripting\plugins\powerlab_assistant"), (Join-Path $KiCadDocs "plugins\powerlab-assistant"))) {
