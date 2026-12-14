@@ -192,8 +192,25 @@ $KiCadPython = Join-Path $KiCadBin "python.exe"
 if (-not (Test-Path (Join-Path $KiCadBin "kicad-cli.exe"))) { Fail "KiCad 10 not found. Install it from https://www.kicad.org/download/windows/" }
 Ok "KiCad 10 at $KiCadBin"
 
+# Read one line printed by Python as UTF-8. Windows PowerShell 5.1 decodes a native
+# command's output with the console's OEM code page, so a non-ASCII Documents folder
+# (e.g. OneDrive\<Hebrew "Documents">) came back garbled and the plugins were copied
+# into a new folder with that garbled name, where KiCad never looks.
+function Get-PythonLine($py, $code) {
+    $oldEncoding = $null
+    try { $oldEncoding = [Console]::OutputEncoding } catch { }
+    $oldIo = $env:PYTHONIOENCODING
+    try {
+        try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false } catch { }
+        $env:PYTHONIOENCODING = "utf-8"
+        return ((& $py -c $code) | Out-String).Trim()
+    } finally {
+        if ($oldEncoding) { try { [Console]::OutputEncoding = $oldEncoding } catch { } }
+        $env:PYTHONIOENCODING = $oldIo
+    }
+}
 # KiCad's documents folder for 10.0 = three levels above its Python user site.
-$userSite = (& $KiCadPython -c "import site; print(site.USER_SITE)").Trim()
+$userSite = Get-PythonLine $KiCadPython "import site; print(site.USER_SITE)"
 $KiCadDocs = Split-Path (Split-Path (Split-Path $userSite -Parent) -Parent) -Parent
 Ok "KiCad 10 user folder: $KiCadDocs"
 
